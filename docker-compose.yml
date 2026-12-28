@@ -1,0 +1,14 @@
+services:
+  n8n:
+    image: n8nio/n8n:latest
+    ports:
+      - "5678:5678"
+    environment:
+      # Same secret as Convex env N8N_WEBHOOK_SECRET. Put real values in a
+      # local .env file (gitignored), never in this file.
+      - N8N_WEBHOOK_SECRET=${N8N_WEBHOOK_SECRET:?set in .env}
+      - CONVEX_SITE_URL=${CONVEX_SITE_URL:?e.g. https://your-deployment.convex.site}
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:?set in .env}
+      - WEBHOOK_URL=http://localhost:5678/
+    volumes:
+      - ./n8n-data:/home/node/.n8n

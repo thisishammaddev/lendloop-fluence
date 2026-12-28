@@ -1,0 +1,225 @@
+{
+  "name": "LendLoop - Overdue reminders (daily)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "86f257f6-aae5-4cb4-8b8c-d6c276c84494",
+      "name": "Daily schedule 09:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// Sign the (empty) GET body for Convex /overdue. Secret from env only.\nconst crypto = require('crypto');\nconst secret = $env.N8N_WEBHOOK_SECRET;\nif (!secret) throw new Error('N8N_WEBHOOK_SECRET not set');\nconst ts = String(Date.now());\nconst sig = crypto.createHmac('sha256', secret).update(`${ts}.`).digest('hex');\nreturn [{ json: { timestamp: ts, signature: sig, convexUrl: $env.CONVEX_SITE_URL } }];\n"
+      },
+      "id": "075cdd78-909f-4204-b97b-7f2986a3e0f2",
+      "name": "Sign request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.convexUrl }}/overdue",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-lendloop-timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "cb90fdff-a38d-4dcb-bea9-3ff14b369fb7",
+      "name": "GET overdue loans (Convex)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const loans=$input.first().json; const arr=Array.isArray(loans)?loans:(loans.data??[]);\nreturn arr.map(l=>({json:l}));"
+      },
+      "id": "ddff917b-9770-4417-b234-9d0ac0446072",
+      "name": "Split loans",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const l=$input.first().json;\nconsole.log(`[LendLoop] Overdue reminder: ${l.borrowerName}, '${l.toolName}' was due ${l.endDate}`);\nreturn [{json:l}];"
+      },
+      "id": "1476fb5e-cd99-47d5-9d68-007bc6b58a57",
+      "name": "Send reminder (mock log)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// Build signed, idempotent write-back for one overdue loan.\nconst crypto = require('crypto');\nconst secret = $env.N8N_WEBHOOK_SECRET;\nconst loan = $input.first().json;\nconst today = new Date().toISOString().slice(0,10);\n// One reminder per loan per day: retries reuse the same key, Convex dedupes.\nconst body = JSON.stringify({ loanId: loan.loanId, idempotencyKey: `reminder:${loan.loanId}:${today}` });\nconst ts = String(Date.now());\nconst sig = crypto.createHmac('sha256', secret).update(`${ts}.${body}`).digest('hex');\nreturn [{ json: { body, timestamp: ts, signature: sig, convexUrl: $env.CONVEX_SITE_URL, toolName: loan.toolName } }];\n"
+      },
+      "id": "ef693189-e572-479a-b94f-2df19f8991c0",
+      "name": "Sign write-back",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.convexUrl }}/reminder-sent",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-lendloop-timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "0dd6aa89-5010-4d8f-b8a3-db92a4a61467",
+      "name": "POST reminder-sent (idempotent)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Daily schedule 09:00": {
+      "main": [
+        [
+          {
+            "node": "Sign request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign request": {
+      "main": [
+        [
+          {
+            "node": "GET overdue loans (Convex)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET overdue loans (Convex)": {
+      "main": [
+        [
+          {
+            "node": "Split loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split loans": {
+      "main": [
+        [
+          {
+            "node": "Send reminder (mock log)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send reminder (mock log)": {
+      "main": [
+        [
+          {
+            "node": "Sign write-back",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign write-back": {
+      "main": [
+        [
+          {
+            "node": "POST reminder-sent (idempotent)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "errorWorkflow": "LendLoop - Error handler"
+  },
+  "meta": {
+    "note": "Env needed: N8N_WEBHOOK_SECRET, CONVEX_SITE_URL (https://<deployment>.convex.site). Enable retry-on-fail (3 tries) on HTTP nodes after import; idempotency keys make retries safe."
+  }
+}

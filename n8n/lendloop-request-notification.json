@@ -1,0 +1,103 @@
+{
+  "name": "LendLoop - Request notification",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-request",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "a429fe93-77bf-489e-895e-288fa6c351ac",
+      "name": "Webhook (Convex -> n8n)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// Verify HMAC-SHA256 signature from Convex. Secret from n8n env, never in this file.\nconst crypto = require('crypto');\nconst secret = $env.N8N_WEBHOOK_SECRET;\nif (!secret) throw new Error('N8N_WEBHOOK_SECRET not set in n8n environment');\nconst item = $input.first();\nconst headers = item.json.headers || {};\nconst ts = headers['x-lendloop-timestamp'];\nconst sig = headers['x-lendloop-signature'];\nconst body = JSON.stringify(item.json.body ?? item.json);\n// NOTE: for byte-exact verification enable \"Raw Body\" on the Webhook node and\n// sign/verify over the raw string; see README. Demo payload is stable JSON.\nif (!ts || Math.abs(Date.now() - Number(ts)) > 5*60*1000) throw new Error('Stale/missing timestamp');\nconst expected = crypto.createHmac('sha256', secret).update(`${ts}.${body}`).digest('hex');\nconst ok = sig && sig.length === expected.length &&\n  crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));\nif (!ok) throw new Error('Bad HMAC signature');\nreturn [{ json: item.json.body ?? item.json }];\n"
+      },
+      "id": "ddc94716-8dea-4c0f-8604-e65997ca8658",
+      "name": "Verify HMAC signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Mock notification: replace with Email/Slack/Discord node using only needed fields.\nconst b=$input.first().json;\nconsole.log(`[LendLoop] ${b.event}: tool=${b.toolName} loan=${b.loanId} ${b.startDate}..${b.endDate}`);\nreturn [{json:{notified:true,event:b.event,loanId:b.loanId}}];"
+      },
+      "id": "a847eb16-c9b6-4774-a62e-705eca2350dc",
+      "name": "Notify user (mock log)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true }) }}",
+        "options": {}
+      },
+      "id": "c829dbfe-b80c-410f-b46b-3d409d9cb45d",
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        900,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook (Convex -> n8n)": {
+      "main": [
+        [
+          {
+            "node": "Verify HMAC signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify HMAC signature": {
+      "main": [
+        [
+          {
+            "node": "Notify user (mock log)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify user (mock log)": {
+      "main": [
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "errorWorkflow": "LendLoop - Error handler"
+  },
+  "meta": {
+    "note": "Set N8N_WEBHOOK_SECRET in n8n env (same value as Convex env). No secrets in this file."
+  }
+}

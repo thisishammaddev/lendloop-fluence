@@ -1,0 +1,46 @@
+{
+  "name": "LendLoop - Error handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "09c7a155-c969-4368-973b-273a499fac75",
+      "name": "Error trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const e=$input.first().json;\nconsole.error('[LendLoop] Workflow failed:', e.workflow?.name, e.execution?.error?.message);\nreturn [{json:{logged:true}}];"
+      },
+      "id": "ccaeea15-2c2c-4b15-b3d1-25ac998db26e",
+      "name": "Log failure (visible, never silent)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Error trigger": {
+      "main": [
+        [
+          {
+            "node": "Log failure (visible, never silent)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {},
+  "meta": {
+    "note": "Attach as Error Workflow in both LendLoop workflows' settings. Swap log node for Slack/email alert in production."
+  }
+}
